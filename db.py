@@ -1,8 +1,4 @@
-"""Conexão com o MySQL e um cache simples para consultas pesadas.
 
-As credenciais vêm de variáveis de ambiente (com os mesmos padrões usados
-nos scripts de ingestão do relatório: root/123 em 127.0.0.1).
-"""
 import os
 import time
 import threading
@@ -13,7 +9,7 @@ CONFIG = dict(
     host=os.getenv("DB_HOST", "127.0.0.1"),
     port=int(os.getenv("DB_PORT", "3306")),
     user=os.getenv("DB_USER", "root"),
-    password=os.getenv("DB_PASSWORD", "65RWA7yn@"),
+    password=os.getenv("DB_PASSWORD", "SENHA"),
     database=os.getenv("DB_NAME", "banco_viagens"),
 )
 
