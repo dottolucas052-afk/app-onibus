@@ -1,4 +1,3 @@
-/* Cores definidas como tokens; o modo escuro troca só os valores. */
 :root {
   color-scheme: light;
   --bg: #f6f7f9; --surface: #ffffff; --border: #e2e5ea;
