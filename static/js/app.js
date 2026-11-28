@@ -61,12 +61,13 @@ function makeMap(id, center = [-22.87, -43.25], zoom = 11) {
   maps.push(m); return m;
 }
 function slowColor(v, vmax) {
-  const t = Math.max(0, Math.min(1, v / vmax));            
-  const L0 = 38 + 50 * t, C0 = 0.19 - 0.12 * t;         
+  const t = Math.max(0, Math.min(1, v / vmax));           
+  const L0 = 38 + 50 * t, C0 = 0.19 - 0.12 * t;           
   return `oklch(${L0}% ${C0} 25)`;
 }
 const rampCss = () => `linear-gradient(90deg, ${slowColor(0, 1)}, ${slowColor(1, 1)})`;
 
+/* Controles reutilizáveis */
 function serviceFields({ sentido = true, all = false, defaultSvc } = {}) {
   const svcs = Object.keys(META.mapa_servicos);
   const sel = defaultSvc && svcs.includes(defaultSvc) ? defaultSvc : svcs[0];
@@ -109,7 +110,10 @@ view({
     const feats = VIEWS.filter(v => v.id !== "home").map(v =>
       `<div class="feature"><h4>${v.tag ? v.tag + " · " : ""}${v.title}</h4><p>${v.short || ""}</p>
        <button class="view-link" data-go="${v.id}">Abrir →</button></div>`).join("");
-    out.innerHTML = `<div class="kpis">
+    const aviso = m.tem_velocidade ? "" : card("Tabela Gps_Velocidade ausente",
+      "As análises de velocidade (Q3, Q4, Q7, Q11 e o explorador) ficam indisponíveis até ela ser criada.",
+      `<p style="margin:0">Rode <code>python scripts/criar_gps_velocidade.py</code> uma vez e recarregue a página.</p>`);
+    out.innerHTML = aviso + `<div class="kpis">
       ${kpi("Pontos de GPS", fmt(m.pontos_gps, 0))}
       ${kpi("Pontos com velocidade", fmt(m.pontos_velocidade, 0))}
       ${kpi("Viagens", fmt(m.viagens, 0))}
@@ -123,6 +127,7 @@ view({
     out.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
   },
 });
+
 
 view({
   id: "q1", group: "Horários e frequência", tag: "Q1", title: "Horários de saída",
@@ -154,21 +159,37 @@ view({
 
 view({
   id: "q8", group: "Horários e frequência", tag: "Q8", title: "Próxima saída",
-  short: "Quanto falta para a próxima saída de cada serviço.",
-  desc: "Para cada serviço e sentido, mostra a próxima partida depois do instante escolhido. Como a coleta é histórica, escolha um instante dentro do período dos dados.",
-  controls: () => `<label class="field">Instante de referência<input type="datetime-local" name="agora" value="${META.primeira_saida.slice(0, 10)}T12:00"></label>
-    <button class="ghost" id="now">Usar agora</button>` + runBtn,
+  short: "Quanto falta para a próxima saída (de todos os serviços ou de um só).",
+  desc: "Com “Todos”, mostra a próxima partida de cada serviço e sentido depois do instante escolhido. Escolhendo um serviço, mostra as próximas saídas dele em cada sentido. Como a coleta é histórica, use um instante dentro do período dos dados.",
+  controls: () => serviceFields({ sentido: false, all: true }) +
+    `<label class="field">Instante de referência<input type="datetime-local" name="agora" value="${META.primeira_saida.slice(0, 10)}T12:00"></label>` +
+    numField("n", "Saídas por sentido", 5, 1, 20) + `<button class="ghost" id="now">Usar agora</button>` + runBtn,
   async run(p) {
     const { rows, agora } = await api("/api/q8", p);
     if (!rows.length) { out.innerHTML = card("Sem resultados", "", `<p>Nenhuma saída depois de ${agora}. Escolha um instante dentro do período: ${META.primeira_saida} a ${META.ultima_saida}.</p>`); return; }
-    out.innerHTML = card(`Próximas saídas depois de ${agora}`, "Ordenadas por tempo restante.",
-      `<div class="next-list">${rows.slice(0, 12).map(r => `<div class="next-card">
-        <div class="svc">${r.Id_servico} · sentido ${r.Sentido}</div>
-        <div class="min">${r.minutos_restantes}<small> min</small></div><div class="when">sai às ${hhmm(r.proxima_saida)}</div></div>`).join("")}</div>`) +
-      card("Minutos restantes por serviço", "", canvas("c8")) +
-      card("Todas as linhas", "", table(rows, [{ label: "Serviço", k: "Id_servico" }, { label: "Sentido", k: "Sentido" },
-        { label: "Próxima saída", k: "proxima_saida" }, { label: "Min restantes", k: "minutos_restantes", num: 1 }]));
-    chart("c8", { type: "bar", data: { labels: rows.map(r => `${r.Id_servico}/${r.Sentido}`), datasets: [{ label: "minutos restantes", data: rows.map(r => r.minutos_restantes), backgroundColor: cssVar("--series-1"), borderRadius: 4 }] }, options: { ...baseOpts("Serviço / sentido", "minutos"), plugins: { legend: { display: false } } } });
+    const tbl = table(rows, [{ label: "Serviço", k: "Id_servico" }, { label: "Sentido", k: "Sentido" },
+      { label: "Saída", k: "proxima_saida" }, { label: "Min restantes", k: "minutos_restantes", num: 1 }]);
+    const cardOf = r => `<div class="next-card"><div class="svc">${r.Id_servico} · sentido ${r.Sentido}</div>
+      <div class="min">${r.minutos_restantes}<small> min</small></div><div class="when">sai às ${hhmm(r.proxima_saida)}</div></div>`;
+    const bar = { responsive: true, maintainAspectRatio: false };
+
+    if (!p.servico) {                                   // todos os serviços
+      out.innerHTML = card(`Próximas saídas depois de ${agora}`, "Uma por serviço/sentido, ordenadas por tempo restante.",
+        `<div class="next-list">${rows.slice(0, 12).map(cardOf).join("")}</div>`) +
+        card("Minutos restantes por serviço", "", canvas("c8")) + card("Todas as linhas", "", tbl);
+      chart("c8", { type: "bar", data: { labels: rows.map(r => `${r.Id_servico}/${r.Sentido}`), datasets: [{ label: "minutos restantes", data: rows.map(r => r.minutos_restantes), backgroundColor: cssVar("--series-1"), borderRadius: 4 }] }, options: { ...baseOpts("Serviço / sentido", "minutos"), plugins: { legend: { display: false } } } });
+      return;
+    }
+    const sentidos = [...new Set(rows.map(r => r.Sentido))].sort();
+    const cores = { 0: cssVar("--series-1"), 1: cssVar("--series-2") };
+    const blocos = sentidos.map(s => `<h4 style="margin:12px 0 8px">${SENTIDO[s]}</h4><div class="next-list">${rows.filter(r => r.Sentido === s).map(cardOf).join("")}</div>`).join("");
+    out.innerHTML = card(`Serviço ${p.servico} · próximas saídas depois de ${agora}`, "", blocos) +
+      card("Espera até cada saída", "Minutos até a 1ª, 2ª, 3ª… saída de cada sentido.", canvas("c8")) + card("Detalhe", "", tbl);
+    const nmax = Math.max(...rows.map(r => r.ordem));
+    chart("c8", { type: "bar", data: { labels: [...Array(nmax).keys()].map(i => `${i + 1}ª saída`),
+      datasets: sentidos.map(s => ({ label: SENTIDO[s], backgroundColor: cores[s], borderRadius: 4,
+        data: [...Array(nmax).keys()].map(i => rows.find(r => r.Sentido === s && r.ordem === i + 1)?.minutos_restantes ?? null) })) },
+      options: baseOpts("Próximas saídas", "minutos") });
   },
   bind() { $("#now").onclick = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); $("[name=agora]").value = d.toISOString().slice(0, 16); }; },
 });
@@ -223,41 +244,49 @@ view({
   },
 });
 
+const rotuloSvc = r => r.Sentido !== undefined && r.Sentido !== null ? `${r.Id_servico} · sentido ${r.Sentido}` : r.Id_servico;
+const pct = (a, b) => a == null || !b ? "–" : fmt(100 * (a - b) / b, 0) + "%";
+
 view({
   id: "q5", group: "Tempo de percurso", tag: "Q5", title: "Percurso no pico × fora do pico",
-  short: "Tempo médio de viagem por serviço.",
-  desc: `Tempo médio de percurso por serviço nos horários de pico (${PICO}) e fora deles. Serviços sem viagens aparecem sem valores (LEFT JOIN).`,
-  controls: () => `<button class="primary" id="run">Atualizar</button>`,
-  async run() {
-    const { rows } = await api("/api/q5");
-    out.innerHTML = card("Tempo médio de percurso (minutos)", "Barras agrupadas por serviço.", canvas("c5", true)) +
-      card("Dados", "", table(rows, [{ label: "Serviço", k: "Id_servico" }, { label: "Viagens", k: "qtd_viagens", num: 1 },
-        { label: "Pico (min)", k: "min_pico", num: 1 }, { label: "Fora do pico (min)", k: "min_fora_pico", num: 1 }]));
-    chart("c5", { type: "bar", data: { labels: rows.map(r => r.Id_servico), datasets: [
+  short: "Tempo médio de viagem, de todos os serviços ou de um só.",
+  desc: `Tempo médio de percurso nos horários de pico (${PICO}) e fora deles. Com “Todos” há uma comparação entre serviços; escolhendo um serviço, ele é detalhado por sentido.`,
+  controls: () => serviceFields({ sentido: false, all: true }) + runBtn,
+  async run(p) {
+    const { rows } = await api("/api/q5", p);
+    const sub = p.servico ? `Serviço ${p.servico}, por sentido.` : "Barras agrupadas por serviço.";
+    const kpis = p.servico ? `<div class="kpis">${rows.map(r => kpi(`Sentido ${r.Sentido}: pico vs fora`, pct(r.min_pico, r.min_fora_pico), "mais lento no pico")).join("")}${kpi("Viagens", fmt(rows.reduce((s, r) => s + r.qtd_viagens, 0), 0))}</div>` : "";
+    out.innerHTML = kpis + card("Tempo médio de percurso (minutos)", sub, canvas("c5", !p.servico)) +
+      card("Dados", "", table(rows, [{ label: "Serviço", k: "Id_servico" }, ...(p.servico ? [{ label: "Sentido", k: "Sentido" }] : []),
+        { label: "Viagens", k: "qtd_viagens", num: 1 }, { label: "Pico (min)", k: "min_pico", num: 1 },
+        { label: "Fora do pico (min)", k: "min_fora_pico", num: 1 }, { label: "Diferença", k: "x", num: 1, f: (_, r) => pct(r.min_pico, r.min_fora_pico) }]));
+    chart("c5", { type: "bar", data: { labels: rows.map(rotuloSvc), datasets: [
       { label: "Pico", data: rows.map(r => r.min_pico), backgroundColor: cssVar("--series-1"), borderRadius: 4 },
-      { label: "Fora do pico", data: rows.map(r => r.min_fora_pico), backgroundColor: cssVar("--series-2"), borderRadius: 4 }] }, options: baseOpts("Serviço", "minutos") });
+      { label: "Fora do pico", data: rows.map(r => r.min_fora_pico), backgroundColor: cssVar("--series-2"), borderRadius: 4 }] }, options: baseOpts(p.servico ? "Sentido" : "Serviço", "minutos") });
   },
 });
 
 view({
-  id: "q11", group: "Velocidade e congestionamento", tag: "Q11", title: "Velocidade no pico × fora do pico",
-  short: "Velocidade média por serviço.",
-  desc: `Velocidade média de cada serviço nos horários de pico (${PICO}) e fora deles. Leituras acima de 120 km/h são descartadas como ruído de GPS.`,
-  controls: () => `<button class="primary" id="run">Atualizar</button><span class="hint">Consulta pesada na base completa; o resultado fica em cache.</span>`,
-  async run() {
-    const { rows } = await api("/api/q11");
-    out.innerHTML = card("Velocidade média (km/h)", "Barras agrupadas por serviço.", canvas("c11", true)) +
-      card("Dados", "", table(rows, [{ label: "Serviço", k: "Id_servico" }, { label: "Pico (km/h)", k: "vel_pico_kmh", num: 1 },
-        { label: "Fora do pico (km/h)", k: "vel_fora_pico_kmh", num: 1 },
-        { label: "Diferença", k: "x", num: 1, f: (_, r) => fmt(r.vel_pico_kmh - r.vel_fora_pico_kmh) }]));
-    chart("c11", { type: "bar", data: { labels: rows.map(r => r.Id_servico), datasets: [
+  id: "q11", needsVel: true, group: "Velocidade e congestionamento", tag: "Q11", title: "Velocidade no pico × fora do pico",
+  short: "Velocidade média, de todos os serviços ou de um só.",
+  desc: `Velocidade média nos horários de pico (${PICO}) e fora deles; leituras acima de 120 km/h são descartadas como ruído de GPS. Com “Todos” compara serviços; escolhendo um serviço, ele é detalhado por sentido.`,
+  controls: () => serviceFields({ sentido: false, all: true }) + runBtn + `<span class="hint">Consulta pesada na base completa; o resultado fica em cache.</span>`,
+  async run(p) {
+    const { rows } = await api("/api/q11", p);
+    const sub = p.servico ? `Serviço ${p.servico}, por sentido.` : "Barras agrupadas por serviço.";
+    const kpis = p.servico ? `<div class="kpis">${rows.map(r => kpi(`Sentido ${r.Sentido}: pico vs fora`, pct(r.vel_pico_kmh, r.vel_fora_pico_kmh), "de velocidade no pico")).join("")}</div>` : "";
+    out.innerHTML = kpis + card("Velocidade média (km/h)", sub, canvas("c11", !p.servico)) +
+      card("Dados", "", table(rows, [{ label: "Serviço", k: "Id_servico" }, ...(p.servico ? [{ label: "Sentido", k: "Sentido" }] : []),
+        { label: "Pico (km/h)", k: "vel_pico_kmh", num: 1 }, { label: "Fora do pico (km/h)", k: "vel_fora_pico_kmh", num: 1 },
+        { label: "Diferença", k: "x", num: 1, f: (_, r) => pct(r.vel_pico_kmh, r.vel_fora_pico_kmh) }]));
+    chart("c11", { type: "bar", data: { labels: rows.map(rotuloSvc), datasets: [
       { label: "Pico", data: rows.map(r => r.vel_pico_kmh), backgroundColor: cssVar("--series-1"), borderRadius: 4 },
-      { label: "Fora do pico", data: rows.map(r => r.vel_fora_pico_kmh), backgroundColor: cssVar("--series-2"), borderRadius: 4 }] }, options: baseOpts("Serviço", "km/h") });
+      { label: "Fora do pico", data: rows.map(r => r.vel_fora_pico_kmh), backgroundColor: cssVar("--series-2"), borderRadius: 4 }] }, options: baseOpts(p.servico ? "Sentido" : "Serviço", "km/h") });
   },
 });
 
 view({
-  id: "q3", group: "Velocidade e congestionamento", tag: "Q3", title: "Trechos mais engarrafados que a média",
+  id: "q3", needsVel: true, group: "Velocidade e congestionamento", tag: "Q3", title: "Trechos mais engarrafados que a média",
   short: "Serviço × sentido × hora abaixo da velocidade média da frota.",
   desc: "Combinações de serviço, sentido e hora do dia cuja velocidade média é menor que a velocidade média de toda a frota.",
   controls: () => serviceFields({ sentido: false, all: true }) + `<label class="field">Hora (opcional)<input type="number" name="hora" min="0" max="23" placeholder="todas"></label>` +
@@ -282,17 +311,32 @@ view({
   },
 });
 
+const FAIXAS = { "0-23": "Dia todo (0–23h)", "0-5": "Madrugada (0–5h)", "6-8": "Pico da manhã (6–8h)", "9-16": "Entre picos (9–16h)", "17-19": "Pico da tarde (17–19h)", "20-23": "Noite (20–23h)", "22-5": "Virada (22h–5h)", custom: "Personalizado" };
 view({
-  id: "q4", group: "Velocidade e congestionamento", tag: "Q4", title: "Pontos de maior congestionamento",
-  short: "Mapa das regiões (~110 m) com menor velocidade média.",
-  desc: "Divide a cidade em células de ~110 m (arredondando coordenadas a 3 casas) e mostra as de menor velocidade média. O mínimo de leituras evita conclusões com poucos dados.",
-  controls: () => numField("min_leituras", "Mín. de leituras", 30, 1) + numField("limite", "Nº de regiões", 200, 1, 2000) + runBtn,
+  id: "q4", needsVel: true, group: "Velocidade e congestionamento", tag: "Q4", title: "Pontos de maior congestionamento",
+  short: "Mapa das regiões (~110 m) mais lentas, por intervalo de horas e datas.",
+  desc: "Divide a cidade em células de ~110 m e mostra as de menor velocidade média dentro do intervalo escolhido. Troque a faixa de horário (ou as datas) para ver como o congestionamento muda ao longo do dia. Com intervalos curtos, reduza o mínimo de leituras.",
+  controls: () => `<label class="field">Faixa de horário<select name="faixa">${Object.entries(FAIXAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>` +
+    numField("h_ini", "Hora inicial", 0, 0, 23) + numField("h_fim", "Hora final", 23, 0, 23) +
+    `<label class="field">Data inicial<input type="date" name="dia_ini" min="${META.primeira_saida.slice(0, 10)}" max="${META.ultima_saida.slice(0, 10)}"></label>
+     <label class="field">Data final<input type="date" name="dia_fim" min="${META.primeira_saida.slice(0, 10)}" max="${META.ultima_saida.slice(0, 10)}"></label>` +
+    numField("min_leituras", "Mín. de leituras", 30, 1) + numField("limite", "Nº de regiões", 200, 1, 2000) + runBtn,
+  bind() {
+    const f = $("[name=faixa]"), a = $("[name=h_ini]"), b = $("[name=h_fim]");
+    f.onchange = () => { if (f.value !== "custom") { [a.value, b.value] = f.value.split("-"); $("#run").click(); } };
+    [a, b].forEach(el => el.oninput = () => { const k = `${a.value}-${b.value}`; f.value = FAIXAS[k] ? k : "custom"; });
+  },
   async run(p) {
     const { rows } = await api("/api/q4", p);
+    if (!rows.length) {
+      out.innerHTML = card("Nenhuma região encontrada", "", `<p>Nenhuma região tem leituras suficientes em ${p.h_ini}h–${p.h_fim}h neste período. Reduza o mínimo de leituras ou amplie o intervalo.</p>`);
+      return;
+    }
     const vmax = Math.max(...rows.map(r => r.vel_media_kmh), 1);
     const maxN = Math.max(...rows.map(r => r.qtd_leituras), 1);
-    out.innerHTML = `<div class="kpis">${kpi("Regiões", fmt(rows.length, 0))}${kpi("Mais lenta", fmt(rows[0]?.vel_media_kmh), "km/h")}</div>` +
-      card("Mapa de congestionamento", "Cor = velocidade média (mais escuro = mais lento); tamanho = nº de leituras.",
+    const per = `${p.h_ini}h–${p.h_fim}h` + (p.dia_ini || p.dia_fim ? ` · ${p.dia_ini || "início"} a ${p.dia_fim || "fim"}` : "");
+    out.innerHTML = `<div class="kpis">${kpi("Intervalo", per)}${kpi("Regiões", fmt(rows.length, 0))}${kpi("Mais lenta", fmt(rows[0]?.vel_media_kmh), "km/h")}</div>` +
+      card(`Mapa de congestionamento · ${per}`, "Cor = velocidade média (mais escuro = mais lento); tamanho = nº de leituras.",
         `<div id="m4" class="map"></div><div class="legend"><span>lento</span><span class="ramp" style="background:${rampCss()}"></span><span>rápido (${fmt(vmax)} km/h)</span></div>`) +
       card("Ranking", "", table(rows, [{ label: "Latitude", k: "lat_regiao", num: 1, f: v => fmt(v, 3) }, { label: "Longitude", k: "lon_regiao", num: 1, f: v => fmt(v, 3) },
         { label: "Leituras", k: "qtd_leituras", num: 1 }, { label: "Vel. média (km/h)", k: "vel_media_kmh", num: 1 }]));
@@ -302,12 +346,13 @@ view({
       radius: 5 + 10 * Math.sqrt(r.qtd_leituras / maxN), color: cssVar("--surface"), weight: 1.5,
       fillColor: slowColor(r.vel_media_kmh, vmax), fillOpacity: .9,
     }).bindTooltip(`${r.vel_media_kmh} km/h · ${r.qtd_leituras} leituras`).addTo(g));
-    g.addTo(m); if (rows.length) m.fitBounds(g.getBounds().pad(.1));
+    g.addTo(m); m.fitBounds(g.getBounds().pad(.1));
   },
 });
 
+/* ---- Q7 ---- */
 view({
-  id: "q7", group: "Velocidade e congestionamento", tag: "Q7", title: "Veículos parados fora dos terminais",
+  id: "q7", needsVel: true, group: "Velocidade e congestionamento", tag: "Q7", title: "Veículos parados fora dos terminais",
   short: "Candidatos a “ônibus quebrado”.",
   desc: "Porcentagem de leituras com velocidade abaixo de 1 km/h, ignorando pontos próximos à saída ou à chegada da viagem. Veículos no topo ficam muito tempo parados no meio do caminho.",
   controls: () => numField("raio", "Raio do terminal (m)", 500, 0, 5000, 50) + numField("limite", "Nº de veículos", 20, 1, 200) + runBtn + `<span class="hint">Consulta pesada; fica em cache.</span>`,
@@ -369,9 +414,11 @@ view({
     status("");
     if (!d.resumo) { $("#r10").innerHTML = card("Sem histórico", "", `<p>Nenhuma viagem do serviço ${p.servico} (sentido ${p.sentido}) passou a menos de ${p.raio} m desse ponto.</p>`); return; }
     const r = d.resumo;
+    // Histograma de ETA em faixas de 5 min
     const bin = 5, hist = {};
     d.dist.forEach(x => { const b = Math.floor(x.eta_min / bin) * bin; hist[b] = (hist[b] || 0) + 1; });
     const bins = Object.keys(hist).map(Number).sort((a, b) => a - b);
+    // ETA médio por hora de passagem
     const H = {}; d.dist.forEach(x => (H[x.hora_passagem] ??= []).push(x.eta_min));
     const hs = Object.keys(H).map(Number).sort((a, b) => a - b);
     $("#r10").innerHTML = `<div class="kpis">${kpi("Chegada prevista (média)", fmt(r.eta_medio_min), "min")}${kpi("Mais rápido", fmt(r.eta_min_min), "min")}${kpi("Mais lento", fmt(r.eta_max_min), "min")}${kpi("Viagens na amostra", fmt(r.viagens_amostra, 0))}</div>
@@ -383,7 +430,7 @@ view({
 });
 
 view({
-  id: "viagem", group: "Extra", tag: "★", title: "Explorador de viagem",
+  id: "viagem", needsVel: true, group: "Explorador", tag: "Extra", title: "Explorador de viagem",
   short: "Veja uma viagem no mapa, colorida pela velocidade.",
   desc: "Escolha um serviço e um dia, selecione uma viagem e veja o trajeto no mapa com a velocidade ao longo do percurso.",
   controls: () => serviceFields({ defaultSvc: "328" }) + `<label class="field">Dia (opcional)<input type="date" name="dia"></label>` + runBtn,
@@ -431,6 +478,10 @@ function go(id) {
   out.innerHTML = ""; status("");
   v.bind && v.bind();
   const exec = async () => {
+    if (v.needsVel && !META.tem_velocidade) {
+      status("A tabela Gps_Velocidade não existe no banco. Rode: python scripts/criar_gps_velocidade.py (ou sql/01_gps_velocidade.sql) e recarregue a página.", "error");
+      return;
+    }
     status("Consultando o banco…", "loading");
     charts.forEach(c => c.destroy()); charts = [];
     maps.forEach(m => m.remove()); maps = [];
