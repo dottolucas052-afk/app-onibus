@@ -1,5 +1,4 @@
-/* Frontend: cada "view" corresponde a uma consulta (Q1..Q11) da Parte 3 do relatório.
-   Fluxo: o usuário escolhe os parâmetros -> fetch em /api/qN -> desenhamos gráfico/mapa/tabela. */
+
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -11,7 +10,6 @@ const PICO = "6h–8h e 17h–19h";
 
 let META = null, charts = [], maps = [], current = null;
 
-/* ---------- utilidades ---------- */
 async function api(path, params = {}) {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== "" && v != null) qs.set(k, v);
@@ -38,7 +36,6 @@ function table(rows, cols, max = 300) {
 const kpi = (label, value, unit = "") => `<div class="kpi"><span>${label}</span><b>${value}</b><small>${unit}</small></div>`;
 const hhmm = s => s.slice(11, 16);
 
-/* Gráficos: sempre destruímos o anterior para não acumular instâncias. */
 function chart(id, cfg) {
   const c = new Chart(document.getElementById(id), cfg);
   charts.push(c); return c;
@@ -56,7 +53,6 @@ function baseOpts(xTitle, yTitle, extra = {}) {
 }
 const canvas = (id, tall) => `<div class="chart-box ${tall ? "tall" : ""}"><canvas id="${id}"></canvas></div>`;
 
-/* Mapas (Leaflet + OpenStreetMap) */
 function makeMap(id, center = [-22.87, -43.25], zoom = 11) {
   const m = L.map(id).setView(center, zoom);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -64,15 +60,13 @@ function makeMap(id, center = [-22.87, -43.25], zoom = 11) {
   }).addTo(m);
   maps.push(m); return m;
 }
-/* Rampa sequencial de um tom só (vermelho): lento = escuro/intenso, rápido = claro. */
 function slowColor(v, vmax) {
-  const t = Math.max(0, Math.min(1, v / vmax));            // 0 = parado, 1 = rápido
-  const L0 = 38 + 50 * t, C0 = 0.19 - 0.12 * t;            // do vermelho escuro ao rosado claro
+  const t = Math.max(0, Math.min(1, v / vmax));            
+  const L0 = 38 + 50 * t, C0 = 0.19 - 0.12 * t;         
   return `oklch(${L0}% ${C0} 25)`;
 }
 const rampCss = () => `linear-gradient(90deg, ${slowColor(0, 1)}, ${slowColor(1, 1)})`;
 
-/* Controles reutilizáveis */
 function serviceFields({ sentido = true, all = false, defaultSvc } = {}) {
   const svcs = Object.keys(META.mapa_servicos);
   const sel = defaultSvc && svcs.includes(defaultSvc) ? defaultSvc : svcs[0];
@@ -90,7 +84,6 @@ function ctl() {
   document.querySelectorAll("#controls [name]").forEach(e => o[e.name] = e.value);
   return o;
 }
-/* Seletor de ponto no mapa: clique define a coordenada ativa. */
 function pickMap(id, points, onChange) {
   const m = makeMap(id);
   const markers = {};
@@ -104,13 +97,10 @@ function pickMap(id, points, onChange) {
   return { map: m, setActive: k => active = k, draw, markers };
 }
 
-/* =========================================================================
-   VIEWS
-   ========================================================================= */
+
 const VIEWS = [];
 const view = v => VIEWS.push(v);
 
-/* ---- Visão geral ---- */
 view({
   id: "home", group: "Início", tag: "", title: "Visão geral",
   desc: "Dados de GPS dos ônibus do Rio de Janeiro coletados da API da prefeitura. Escolha uma análise no menu.",
@@ -134,7 +124,6 @@ view({
   },
 });
 
-/* ---- Q1 ---- */
 view({
   id: "q1", group: "Horários e frequência", tag: "Q1", title: "Horários de saída",
   short: "Grade de saídas de um serviço numa faixa de horário.",
@@ -163,7 +152,6 @@ view({
   },
 });
 
-/* ---- Q8 ---- */
 view({
   id: "q8", group: "Horários e frequência", tag: "Q8", title: "Próxima saída",
   short: "Quanto falta para a próxima saída de cada serviço.",
@@ -185,7 +173,6 @@ view({
   bind() { $("#now").onclick = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); $("[name=agora]").value = d.toISOString().slice(0, 16); }; },
 });
 
-/* ---- Q2 ---- */
 view({
   id: "q2", group: "Horários e frequência", tag: "Q2", title: "Frequência e intervalo entre partidas",
   short: "Saídas por hora e espera média, por faixa horária.",
@@ -193,7 +180,6 @@ view({
   controls: () => serviceFields({ defaultSvc: "328" }) + runBtn,
   async run(p) {
     const { rows } = await api("/api/q2", p);
-    // Agrupa as faixas (dia + hora) por hora do dia: média entre os dias.
     const H = {};
     rows.forEach(r => { const h = +r.inicio_faixa.slice(11, 13); (H[h] ??= []).push(r); });
     const horas = Object.keys(H).map(Number).sort((a, b) => a - b);
@@ -210,7 +196,6 @@ view({
   },
 });
 
-/* ---- Q6 ---- */
 view({
   id: "q6", group: "Horários e frequência", tag: "Q6", title: "Regularidade das saídas",
   short: "Intervalo médio e variação por dia (substitui pontualidade).",
@@ -238,7 +223,6 @@ view({
   },
 });
 
-/* ---- Q5 ---- */
 view({
   id: "q5", group: "Tempo de percurso", tag: "Q5", title: "Percurso no pico × fora do pico",
   short: "Tempo médio de viagem por serviço.",
@@ -255,7 +239,6 @@ view({
   },
 });
 
-/* ---- Q11 ---- */
 view({
   id: "q11", group: "Velocidade e congestionamento", tag: "Q11", title: "Velocidade no pico × fora do pico",
   short: "Velocidade média por serviço.",
@@ -273,7 +256,6 @@ view({
   },
 });
 
-/* ---- Q3 ---- */
 view({
   id: "q3", group: "Velocidade e congestionamento", tag: "Q3", title: "Trechos mais engarrafados que a média",
   short: "Serviço × sentido × hora abaixo da velocidade média da frota.",
@@ -283,7 +265,6 @@ view({
   async run(p) {
     const { rows, media_global } = await api("/api/q3", p);
     const top = rows.slice(0, 15);
-    // Mapa de calor: linhas = serviço/sentido, colunas = hora
     const keys = [...new Set(rows.map(r => `${r.Id_servico}|${r.Sentido}`))].sort();
     const vmax = media_global;
     const heat = `<div class="table-wrap"><table class="heat"><thead><tr><th>Serviço/sentido</th>${[...Array(24).keys()].map(h => `<th class="num">${h}</th>`).join("")}</tr></thead><tbody>` +
@@ -301,7 +282,6 @@ view({
   },
 });
 
-/* ---- Q4 ---- */
 view({
   id: "q4", group: "Velocidade e congestionamento", tag: "Q4", title: "Pontos de maior congestionamento",
   short: "Mapa das regiões (~110 m) com menor velocidade média.",
@@ -326,7 +306,6 @@ view({
   },
 });
 
-/* ---- Q7 ---- */
 view({
   id: "q7", group: "Velocidade e congestionamento", tag: "Q7", title: "Veículos parados fora dos terminais",
   short: "Candidatos a “ônibus quebrado”.",
@@ -341,7 +320,6 @@ view({
   },
 });
 
-/* ---- Q9 ---- */
 let P9 = { u: { lat: -22.7945, lon: -43.2113, label: "Você" }, d: { lat: -22.8388, lon: -43.2418, label: "Destino" } };
 view({
   id: "q9", group: "Planejar a viagem", tag: "Q9", title: "Que linha me leva até lá?",
@@ -373,7 +351,6 @@ view({
   },
 });
 
-/* ---- Q10 ---- */
 let P10 = { u: { lat: -22.8150482, lon: -43.18726, label: "Você" } };
 view({
   id: "q10", group: "Planejar a viagem", tag: "Q10", title: "Previsão de chegada",
@@ -392,11 +369,9 @@ view({
     status("");
     if (!d.resumo) { $("#r10").innerHTML = card("Sem histórico", "", `<p>Nenhuma viagem do serviço ${p.servico} (sentido ${p.sentido}) passou a menos de ${p.raio} m desse ponto.</p>`); return; }
     const r = d.resumo;
-    // Histograma de ETA em faixas de 5 min
     const bin = 5, hist = {};
     d.dist.forEach(x => { const b = Math.floor(x.eta_min / bin) * bin; hist[b] = (hist[b] || 0) + 1; });
     const bins = Object.keys(hist).map(Number).sort((a, b) => a - b);
-    // ETA médio por hora de passagem
     const H = {}; d.dist.forEach(x => (H[x.hora_passagem] ??= []).push(x.eta_min));
     const hs = Object.keys(H).map(Number).sort((a, b) => a - b);
     $("#r10").innerHTML = `<div class="kpis">${kpi("Chegada prevista (média)", fmt(r.eta_medio_min), "min")}${kpi("Mais rápido", fmt(r.eta_min_min), "min")}${kpi("Mais lento", fmt(r.eta_max_min), "min")}${kpi("Viagens na amostra", fmt(r.viagens_amostra, 0))}</div>
@@ -407,7 +382,6 @@ view({
   },
 });
 
-/* ---- Extra: explorador de viagem ---- */
 view({
   id: "viagem", group: "Extra", tag: "★", title: "Explorador de viagem",
   short: "Veja uma viagem no mapa, colorida pela velocidade.",
@@ -438,9 +412,7 @@ async function showTrip(id) {
   chart("ct", { type: "line", data: { labels: rows.map(r => hhmm(r.horario)), datasets: [{ label: "km/h", data: rows.map(r => r.vel_kmh), borderColor: cssVar("--series-1"), pointRadius: 0, tension: .2 }] }, options: { ...baseOpts("Horário", "km/h"), plugins: { legend: { display: false } } } });
 }
 
-/* =========================================================================
-   Navegação
-   ========================================================================= */
+
 function buildNav() {
   const groups = {};
   VIEWS.forEach(v => (groups[v.group] ??= []).push(v));
