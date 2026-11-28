@@ -1,8 +1,4 @@
-"""Aplicação Web (Flask) para explorar os dados de GPS dos ônibus do Rio.
 
-Rodar:  python app.py   ->  http://127.0.0.1:5000
-Cada rota /api/qN executa a consulta N da Parte 3 do relatório.
-"""
 from datetime import datetime
 
 from flask import Flask, jsonify, render_template, request
@@ -69,7 +65,7 @@ def meta():
         servicos = {}
         for r in query(Q.META_SERVICOS):
             servicos.setdefault(r["Id_servico"], []).append(r["Sentido"])
-        info["mapa_servicos"] = servicos  # {serviço: [sentidos]} (não confundir com a contagem "servicos")
+        info["mapa_servicos"] = servicos 
         return info
 
     return jsonify(cached("meta", build))
@@ -143,9 +139,9 @@ def q7():
 @app.route("/api/q8")
 def q8():
     agora = arg_str("agora", "2026-09-28 12:00:00").replace("T", " ")
-    if len(agora) == 16:  # vindo de <input type=datetime-local> (sem segundos)
+    if len(agora) == 16:  
         agora += ":00"
-    datetime.strptime(agora, "%Y-%m-%d %H:%M:%S")  # valida o formato
+    datetime.strptime(agora, "%Y-%m-%d %H:%M:%S") 
     return jsonify(rows=query(Q.Q8, (agora, agora)), agora=agora)
 
 
