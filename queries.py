@@ -1,28 +1,15 @@
-"""As consultas da Parte 3 do relatório (Q1 a Q11).
 
-Cada consulta mantém a lógica original; o que mudou foi transformar os valores
-fixos do relatório (serviço 328, 10h-12h, @agora, ponto do usuário...) em
-parâmetros (%s) escolhidos pelo usuário na interface. Onde houve outra mudança,
-está dito no comentário da consulta.
-"""
 import math
 
 
 def bbox(lat, lon, raio_m):
-    """Caixa (lat_min, lat_max, lon_min, lon_max) que contém um círculo de raio_m.
-
-    Usada para filtrar primeiro pelo índice (Latitude, Longitude) e só depois
-    calcular a distância esférica exata. O resultado é idêntico ao da consulta
-    original, mas muito mais rápido (a Q10 original levava ~2 min).
-    """
+    
     dlat = raio_m / 111_320.0
     dlon = raio_m / (111_320.0 * max(math.cos(math.radians(lat)), 0.01))
     return lat - dlat, lat + dlat, lon - dlon, lon + dlon
 
 
-# ---------------------------------------------------------------------------
-# Visão geral (consultas de conferência do final da seção 6 do relatório)
-# ---------------------------------------------------------------------------
+
 META_PONTOS = "SELECT COUNT(*) AS pontos_gps FROM Gps"
 META_VEL = "SELECT COUNT(*) AS pontos_velocidade FROM Gps_Velocidade"
 META_PERIODO = """
@@ -42,10 +29,7 @@ GROUP BY s.Id_servico, v.Sentido
 ORDER BY s.Id_servico, v.Sentido
 """
 
-# ---------------------------------------------------------------------------
-# Q1 - horários de saída em uma faixa de horário
-# Parâmetros: serviço, sentido (opcional), hora inicial/final, dia (opcional).
-# ---------------------------------------------------------------------------
+
 Q1 = """
 SELECT s.Id_servico, v.Sentido,
        FROM_UNIXTIME(v.Saida_datahora) AS horario_saida,
@@ -61,14 +45,7 @@ ORDER BY v.Saida_datahora
 LIMIT 3000
 """
 
-# ---------------------------------------------------------------------------
-# Q2 - frequência de saídas e intervalo médio entre partidas, por faixa de 1 h
-# Mudanças: (a) sem o "HAVING COUNT(*) = 1" do relatório, que deixava só as
-# faixas com UMA saída (e portanto escondia a frequência real);
-# (b) sem "- 10800": o fuso é tratado na sessão (ver db.py);
-# (c) filtros por serviço/sentido aplicados antes da janela LAG, o que não
-# altera o resultado porque a janela já particiona por serviço e sentido.
-# ---------------------------------------------------------------------------
+
 Q2 = """
 SELECT t.Id_servico, t.Sentido,
        FROM_UNIXTIME(t.faixa * 3600)             AS inicio_faixa,
@@ -94,10 +71,7 @@ ORDER BY t.Id_servico, t.Sentido, t.faixa
 LIMIT 5000
 """
 
-# ---------------------------------------------------------------------------
-# Q3 - serviço/sentido/hora com velocidade média abaixo da média da frota
-# Parâmetros novos: serviço (opcional), hora (opcional), limite de linhas.
-# ---------------------------------------------------------------------------
+
 Q3 = """
 SELECT v.Id_servico, v.Sentido,
        HOUR(FROM_UNIXTIME(g.Datahora_gps)) AS hora,
@@ -118,10 +92,7 @@ LIMIT %s
 """
 Q3_GLOBAL = "SELECT ROUND(AVG(vel_kmh), 1) AS media_global FROM Gps_Velocidade WHERE vel_kmh < 120"
 
-# ---------------------------------------------------------------------------
-# Q4 - células de ~110 m com menor velocidade média (pontos de congestionamento)
-# Parâmetros novos: mínimo de leituras (30 no relatório) e limite de linhas.
-# ---------------------------------------------------------------------------
+
 Q4 = """
 SELECT ROUND(Latitude_gps, 3)  AS lat_regiao,
        ROUND(Longitude_gps, 3) AS lon_regiao,
@@ -135,9 +106,7 @@ ORDER BY vel_media_kmh ASC
 LIMIT %s
 """
 
-# ---------------------------------------------------------------------------
-# Q5 - tempo médio de percurso no pico x fora do pico, por serviço
-# ---------------------------------------------------------------------------
+
 Q5 = """
 SELECT s.Id_servico,
        COUNT(v.Id_viagem) AS qtd_viagens,
@@ -151,10 +120,7 @@ GROUP BY s.Id_servico
 ORDER BY s.Id_servico
 """
 
-# ---------------------------------------------------------------------------
-# Q6 - regularidade das saídas por dia (substituta da pontualidade)
-# Mudanças: sem "- 10800" (fuso na sessão); filtro por serviço/sentido.
-# ---------------------------------------------------------------------------
+
 Q6 = """
 SELECT t.Id_servico, t.Sentido, t.dia,
        FROM_UNIXTIME(MIN(t.saida_local))                   AS primeira_saida,
@@ -180,10 +146,8 @@ HAVING COUNT(t.intervalo) >= 2
 ORDER BY t.Id_servico, t.Sentido, t.dia
 """
 
-# ---------------------------------------------------------------------------
-# Q7 - veículos que mais ficam parados fora dos terminais
-# Parâmetros novos: raio do terminal (500 m), limite de linhas.
-# ---------------------------------------------------------------------------
+
+
 Q7 = """
 SELECT ve.Id_veiculo,
        COUNT(*)                                   AS leituras_total,
@@ -203,10 +167,7 @@ ORDER BY pct_parado DESC
 LIMIT %s
 """
 
-# ---------------------------------------------------------------------------
-# Q8 - próxima saída de cada serviço/sentido depois de um instante (@agora)
-# O instante vem da interface (string 'YYYY-MM-DD HH:MM:SS' em horário de Brasília).
-# ---------------------------------------------------------------------------
+
 Q8 = """
 SELECT v.Id_servico, v.Sentido,
        FROM_UNIXTIME(v.Saida_datahora)                 AS proxima_saida,
@@ -225,11 +186,7 @@ ORDER BY minutos_restantes
 LIMIT 200
 """
 
-# ---------------------------------------------------------------------------
-# Q9 - serviços que passam perto do usuário e terminam perto do destino
-# Parâmetros: ponto do usuário, destino, raio de embarque (800 m), raio do destino (500 m).
-# Acrescentamos caixas (bbox) para usar o índice; o resultado não muda.
-# ---------------------------------------------------------------------------
+
 Q9 = """
 SELECT s.Id_servico, v.Sentido,
        COUNT(*) AS qtd_viagens,
@@ -253,10 +210,7 @@ GROUP BY s.Id_servico, v.Sentido
 ORDER BY min_percurso_medio ASC
 """
 
-# ---------------------------------------------------------------------------
-# Q10 - previsão de chegada ao terminal a partir de uma coordenada
-# Parâmetros: ponto, serviço, sentido, raio. Com bbox (índice) fica bem mais rápida.
-# ---------------------------------------------------------------------------
+
 Q10 = """
 SELECT v.Id_servico, v.Sentido,
        COUNT(*)                                                  AS viagens_amostra,
@@ -294,9 +248,7 @@ WHERE v.Id_servico = %(servico)s AND v.Sentido = %(sentido)s
 LIMIT 20000
 """
 
-# ---------------------------------------------------------------------------
-# Q11 - velocidade média no pico x fora do pico, por serviço
-# ---------------------------------------------------------------------------
+
 Q11 = """
 SELECT v.Id_servico,
        ROUND(AVG(CASE WHEN HOUR(FROM_UNIXTIME(g.Datahora_gps)) IN (6,7,8,17,18,19)
@@ -310,9 +262,7 @@ GROUP BY v.Id_servico
 ORDER BY v.Id_servico
 """
 
-# ---------------------------------------------------------------------------
-# Extra - explorador de viagens (usa só as tabelas do modelo, não é do Part 3)
-# ---------------------------------------------------------------------------
+
 VIAGENS_LISTA = """
 SELECT Id_viagem, Id_veiculo, Sentido,
        FROM_UNIXTIME(Saida_datahora)   AS saida,
