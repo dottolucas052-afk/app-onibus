@@ -93,22 +93,33 @@ LIMIT %s
 Q3_GLOBAL = "SELECT ROUND(AVG(vel_kmh), 1) AS media_global FROM Gps_Velocidade WHERE vel_kmh < 120"
 
 
-Q4 = """
+def q4_sql(h_ini, h_fim):
+    """Q4 filtrada por intervalo de horas do dia (aceita virada: 22h->5h) e,
+    opcionalmente, por intervalo de datas. Valores sempre via %s."""
+    h = "HOUR(FROM_UNIXTIME(Datahora_gps))"
+    faixa = f"{h} BETWEEN %s AND %s" if h_ini <= h_fim else f"({h} >= %s OR {h} <= %s)"
+    return f"""
 SELECT ROUND(Latitude_gps, 3)  AS lat_regiao,
        ROUND(Longitude_gps, 3) AS lon_regiao,
        COUNT(*)                AS qtd_leituras,
        ROUND(AVG(vel_kmh), 1)  AS vel_media_kmh
 FROM Gps_Velocidade
 WHERE vel_kmh < 120
+  AND {faixa}
+  AND (%s IS NULL OR Datahora_gps >= UNIX_TIMESTAMP(%s))
+  AND (%s IS NULL OR Datahora_gps <  UNIX_TIMESTAMP(%s) + 86400)
 GROUP BY ROUND(Latitude_gps, 3), ROUND(Longitude_gps, 3)
 HAVING COUNT(*) >= %s
 ORDER BY vel_media_kmh ASC
 LIMIT %s
 """
 
-
-Q5 = """
-SELECT s.Id_servico,
+def q5_sql(por_sentido):
+    """Q5 com filtro opcional de serviço. Com um serviço escolhido, o resultado
+    é quebrado por sentido (por_sentido=True), senão fica um valor por serviço."""
+    s = ", v.Sentido" if por_sentido else ""
+    return f"""
+SELECT s.Id_servico{s},
        COUNT(v.Id_viagem) AS qtd_viagens,
        ROUND(AVG(CASE WHEN HOUR(FROM_UNIXTIME(v.Saida_datahora)) IN (6,7,8,17,18,19)
                       THEN v.Chegada_datahora - v.Saida_datahora END) / 60, 1) AS min_pico,
@@ -116,8 +127,9 @@ SELECT s.Id_servico,
                       THEN v.Chegada_datahora - v.Saida_datahora END) / 60, 1) AS min_fora_pico
 FROM Servico s
 LEFT JOIN Viagem v ON v.Id_servico = s.Id_servico
-GROUP BY s.Id_servico
-ORDER BY s.Id_servico
+WHERE (%s IS NULL OR s.Id_servico = %s)
+GROUP BY s.Id_servico{s}
+ORDER BY s.Id_servico{s}
 """
 
 
@@ -145,7 +157,6 @@ GROUP BY t.Id_servico, t.Sentido, t.dia
 HAVING COUNT(t.intervalo) >= 2
 ORDER BY t.Id_servico, t.Sentido, t.dia
 """
-
 
 
 Q7 = """
@@ -184,6 +195,21 @@ WHERE v.Saida_datahora = (
 )
 ORDER BY minutos_restantes
 LIMIT 200
+"""
+
+Q8_SERVICO = """
+SELECT t.Id_servico, t.Sentido,
+       FROM_UNIXTIME(t.Saida_datahora)                 AS proxima_saida,
+       (t.Saida_datahora - UNIX_TIMESTAMP(%s)) DIV 60  AS minutos_restantes,
+       t.ordem
+FROM (
+    SELECT Id_servico, Sentido, Saida_datahora,
+           ROW_NUMBER() OVER (PARTITION BY Sentido ORDER BY Saida_datahora) AS ordem
+    FROM Viagem
+    WHERE Id_servico = %s AND Saida_datahora > UNIX_TIMESTAMP(%s)
+) AS t
+WHERE t.ordem <= %s
+ORDER BY t.Sentido, t.Saida_datahora
 """
 
 
@@ -230,7 +256,6 @@ JOIN (
 WHERE v.Id_servico = %(servico)s AND v.Sentido = %(sentido)s
 GROUP BY v.Id_servico, v.Sentido
 """
-# Extra: mesma lógica, mas uma linha por viagem (para o histograma de ETA).
 Q10_DIST = """
 SELECT ROUND((v.Chegada_datahora - p.passagem) / 60, 1) AS eta_min,
        HOUR(FROM_UNIXTIME(p.passagem))                   AS hora_passagem
@@ -249,8 +274,11 @@ LIMIT 20000
 """
 
 
-Q11 = """
-SELECT v.Id_servico,
+def q11_sql(por_sentido):
+    """Q11 com filtro opcional de serviço (e quebra por sentido se houver filtro)."""
+    s = ", v.Sentido" if por_sentido else ""
+    return f"""
+SELECT v.Id_servico{s},
        ROUND(AVG(CASE WHEN HOUR(FROM_UNIXTIME(g.Datahora_gps)) IN (6,7,8,17,18,19)
                       THEN g.vel_kmh END), 1) AS vel_pico_kmh,
        ROUND(AVG(CASE WHEN HOUR(FROM_UNIXTIME(g.Datahora_gps)) NOT IN (6,7,8,17,18,19)
@@ -258,8 +286,9 @@ SELECT v.Id_servico,
 FROM Gps_Velocidade g
 JOIN Viagem v ON v.Id_viagem = g.Id_viagem
 WHERE g.vel_kmh < 120
-GROUP BY v.Id_servico
-ORDER BY v.Id_servico
+  AND (%s IS NULL OR v.Id_servico = %s)
+GROUP BY v.Id_servico{s}
+ORDER BY v.Id_servico{s}
 """
 
 
