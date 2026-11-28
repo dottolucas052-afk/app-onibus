@@ -1,4 +1,8 @@
+"""Aplicação Web (Flask) para explorar os dados de GPS dos ônibus do Rio.
 
+Rodar:  python app.py   ->  http://127.0.0.1:5000
+Cada rota /api/qN executa a consulta N da Parte 3 do relatório.
+"""
 from datetime import datetime
 
 from flask import Flask, jsonify, render_template, request
@@ -60,12 +64,19 @@ def index():
 def meta():
     def build():
         info = {}
-        for sql in (Q.META_PONTOS, Q.META_VEL, Q.META_PERIODO, Q.META_CONTAGENS):
+        for sql in (Q.META_PONTOS, Q.META_PERIODO, Q.META_CONTAGENS):
             info.update(query(sql)[0])
+      
+        try:
+            info.update(query(Q.META_VEL)[0])
+            info["tem_velocidade"] = True
+        except Exception:
+            info["pontos_velocidade"] = 0
+            info["tem_velocidade"] = False
         servicos = {}
         for r in query(Q.META_SERVICOS):
             servicos.setdefault(r["Id_servico"], []).append(r["Sentido"])
-        info["mapa_servicos"] = servicos 
+        info["mapa_servicos"] = servicos  
         return info
 
     return jsonify(cached("meta", build))
@@ -111,12 +122,22 @@ def q3():
 def q4():
     minimo = arg_int("min_leituras", 30, 1)
     limite = arg_int("limite", 200, 1, 2000)
-    return jsonify(rows=cached(("q4", minimo, limite), lambda: query(Q.Q4, (minimo, limite))))
+    h0 = arg_int("h_ini", 0, 0, 23)
+    h1 = arg_int("h_fim", 23, 0, 23)
+    d0, d1 = arg_str("dia_ini"), arg_str("dia_fim")
+    for d in (d0, d1):
+        if d:
+            datetime.strptime(d, "%Y-%m-%d")  # valida o formato
+    params = (h0, h1, d0, d0, d1, d1, minimo, limite)
+    rows = cached(("q4", *params), lambda: query(Q.q4_sql(h0, h1), params))
+    return jsonify(rows=rows)
 
 
 @app.route("/api/q5")
 def q5():
-    return jsonify(rows=cached("q5", lambda: query(Q.Q5)))
+    sv = arg_str("servico")
+    rows = cached(("q5", sv), lambda: query(Q.q5_sql(bool(sv)), (sv, sv)))
+    return jsonify(rows=rows)
 
 
 @app.route("/api/q6")
@@ -141,8 +162,14 @@ def q8():
     agora = arg_str("agora", "2026-09-28 12:00:00").replace("T", " ")
     if len(agora) == 16:  
         agora += ":00"
-    datetime.strptime(agora, "%Y-%m-%d %H:%M:%S") 
-    return jsonify(rows=query(Q.Q8, (agora, agora)), agora=agora)
+    datetime.strptime(agora, "%Y-%m-%d %H:%M:%S")  # valida o formato
+    sv = arg_str("servico")
+    if sv:  
+        n = arg_int("n", 5, 1, 20)
+        rows = query(Q.Q8_SERVICO, (agora, sv, agora, n))
+    else:  
+        rows = query(Q.Q8, (agora, agora))
+    return jsonify(rows=rows, agora=agora, servico=sv)
 
 
 @app.route("/api/q9")
@@ -182,7 +209,9 @@ def q10():
 
 @app.route("/api/q11")
 def q11():
-    return jsonify(rows=cached("q11", lambda: query(Q.Q11)))
+    sv = arg_str("servico")
+    rows = cached(("q11", sv), lambda: query(Q.q11_sql(bool(sv)), (sv, sv)))
+    return jsonify(rows=rows)
 
 
 @app.route("/api/viagens")
