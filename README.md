@@ -1,6 +1,6 @@
 # Ônibus do Rio · Explorador de dados de GPS
 
-Aplicação Web (Flask + MySQL) que usa as 11 consultas da Parte 3 do relatório e mostra os resultados com gráficos (Chart.js) e mapas (Leaflet). Só leitura: nada é inserido nem alterado no banco.
+Aplicação Web que usa as 11 consultas da Parte 3 do nosso relatório do trabalho de banco de dados e mostra os resultados com gráficos (Chart.js) e mapas (Leaflet). A aplicação executa apenas leituras, nada é inserido nem alterado no banco.
 
 ## Como rodar
 
@@ -8,10 +8,7 @@ Aplicação Web (Flask + MySQL) que usa as 11 consultas da Parte 3 do relatório
 pip install -r requirements.txt
 
 # credenciais (padrões = os do relatório: root / 123 / 127.0.0.1 / banco_viagens)
-export DB_HOST=127.0.0.1 DB_USER=root DB_PASSWORD=123 DB_NAME=banco_viagens
-
-# 1x apenas, se a tabela Gps_Velocidade ainda não existir no seu banco:
-mysql -u root -p banco_viagens < sql/01_gps_velocidade.sql
+export DB_HOST=127.0.0.1 DB_USER=root DB_PASSWORD=senha DB_NAME=banco_viagens
 
 python app.py        # abre em http://127.0.0.1:5000
 ```
@@ -48,4 +45,4 @@ Os SQLs estão em `queries.py`, com comentários sobre o que mudou.
 
 ## Teste sem o banco real
 
-`python scripts/gerar_dados_demo.py` cria um banco **sintético** com o mesmo esquema (depois rode `sql/01_gps_velocidade.sql`). Foi assim que a aplicação foi testada.
+`python scripts/gerar_dados_demo.py` cria um banco **sintético** com o mesmo esquema (depois rode `sql/01_gps_velocidade.sql`).
