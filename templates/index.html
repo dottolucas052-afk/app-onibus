@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ônibus do Rio · Explorador de GPS</title>
+  <link rel="stylesheet" href="{{ url_for("static", filename="vendor/leaflet.css") }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="brand">
+      <span class="brand-mark">🚌</span>
+      <div><strong>Ônibus do Rio</strong><small>Explorador de dados de GPS</small></div>
+    </div>
+    <nav id="nav"></nav>
+    <footer>UFRJ · Banco de Dados I</footer>
+  </aside>
+
+  <main>
+    <header id="view-head"></header>
+    <section id="controls" class="controls"></section>
+    <div id="status" class="status" hidden></div>
+    <section id="output"></section>
+  </main>
+
+  <script src="{{ url_for("static", filename="vendor/leaflet.js") }}"></script>
+  <script src="{{ url_for("static", filename="vendor/chart.umd.js") }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
