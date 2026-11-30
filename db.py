@@ -2,14 +2,14 @@
 import os
 import time
 import threading
-
+import pickle
 import mysql.connector
 
 CONFIG = dict(
     host=os.getenv("DB_HOST", "127.0.0.1"),
     port=int(os.getenv("DB_PORT", "3306")),
     user=os.getenv("DB_USER", "root"),
-    password=os.getenv("DB_PASSWORD", "Senha"),
+    password=os.getenv("DB_PASSWORD", "senha"),
     database=os.getenv("DB_NAME", "banco_viagens"),
 )
 
@@ -26,7 +26,6 @@ def get_conn():
 
 
 def query(sql, params=None):
-    """Executa um SELECT e devolve uma lista de dicionários (JSON-friendly)."""
     conn = get_conn()
     try:
         cur = conn.cursor(dictionary=True)
@@ -39,7 +38,6 @@ def query(sql, params=None):
 
 
 def _clean(row):
-    """Converte Decimal/datetime/date em tipos que o jsonify entende."""
     out = {}
     for k, v in row.items():
         if hasattr(v, "isoformat"):
@@ -54,6 +52,28 @@ def _clean(row):
 _cache = {}
 _lock = threading.Lock()
 TTL = int(os.getenv("CACHE_TTL", "3600"))
+CACHE_FILE = os.getenv("CACHE_FILE", os.path.join(os.path.dirname(__file__), "cache.pkl"))
+
+
+def _carregar():
+    try:
+        with open(CACHE_FILE, "rb") as f:
+            dados = pickle.load(f)
+    except Exception:
+        return {}
+    agora = time.time()
+    return {k: v for k, v in dados.items() if agora - v[0] < TTL}
+
+
+def _salvar():
+    tmp = CACHE_FILE + ".tmp"
+    with open(tmp, "wb") as f:
+        pickle.dump(_cache, f)
+   
+    os.replace(tmp, CACHE_FILE)
+
+
+_cache.update(_carregar())
 
 
 def cached(key, fn):
@@ -65,4 +85,8 @@ def cached(key, fn):
     value = fn()
     with _lock:
         _cache[key] = (now, value)
+        try:
+            _salvar()
+        except OSError:
+            pass 
     return value
