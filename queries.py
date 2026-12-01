@@ -213,29 +213,56 @@ ORDER BY t.Sentido, t.Saida_datahora
 """
 
 
+# Q9 = """
+# SELECT s.Id_servico, v.Sentido,
+#        COUNT(*) AS qtd_viagens,
+#        ROUND(AVG(v.Chegada_datahora - v.Saida_datahora) / 60, 1) AS min_percurso_medio
+# FROM Servico s
+# JOIN Viagem v ON v.Id_servico = s.Id_servico
+# WHERE v.Chegada_latitude  BETWEEN %(d_lat0)s AND %(d_lat1)s
+#   AND v.Chegada_longitude BETWEEN %(d_lon0)s AND %(d_lon1)s
+#   AND ST_Distance_Sphere(POINT(v.Chegada_longitude, v.Chegada_latitude),
+#                          POINT(%(lon_d)s, %(lat_d)s)) < %(r_d)s
+#   AND EXISTS (
+#       SELECT 1 FROM Gps g
+#       WHERE g.Id_viagem = v.Id_viagem
+#         AND g.Latitude_gps  BETWEEN %(u_lat0)s AND %(u_lat1)s
+#         AND g.Longitude_gps BETWEEN %(u_lon0)s AND %(u_lon1)s
+#         AND ST_Distance_Sphere(POINT(g.Longitude_gps, g.Latitude_gps),
+#                                POINT(%(lon_u)s, %(lat_u)s)) < %(r_u)s
+#   )
+# GROUP BY s.Id_servico, v.Sentido
+# ORDER BY min_percurso_medio ASC
+# """
+
 Q9 = """
-SELECT s.Id_servico, v.Sentido,
-       COUNT(*) AS qtd_viagens,
-       ROUND(AVG(v.Chegada_datahora - v.Saida_datahora) / 60, 1) AS min_percurso_medio
-FROM Servico s
-JOIN Viagem v ON v.Id_servico = s.Id_servico
-WHERE v.Chegada_latitude  BETWEEN %(d_lat0)s AND %(d_lat1)s
-  AND v.Chegada_longitude BETWEEN %(d_lon0)s AND %(d_lon1)s
-  AND ST_Distance_Sphere(POINT(v.Chegada_longitude, v.Chegada_latitude),
-                         POINT(%(lon_d)s, %(lat_d)s)) < %(r_d)s
-  AND EXISTS (
-      -- a viagem tem algum ponto GPS perto do usuário
-      SELECT 1 FROM Gps g
-      WHERE g.Id_viagem = v.Id_viagem
-        AND g.Latitude_gps  BETWEEN %(u_lat0)s AND %(u_lat1)s
-        AND g.Longitude_gps BETWEEN %(u_lon0)s AND %(u_lon1)s
-        AND ST_Distance_Sphere(POINT(g.Longitude_gps, g.Latitude_gps),
-                               POINT(%(lon_u)s, %(lat_u)s)) < %(r_u)s
-  )
-GROUP BY s.Id_servico, v.Sentido
+SELECT t.Id_servico, t.Sentido,
+       COUNT(*)                          AS qtd_viagens,
+       ROUND(AVG(t.segundos) / 60, 1)    AS min_percurso_medio
+FROM (
+    SELECT v.Id_servico, v.Sentido, v.Id_viagem,
+           MIN(gd.Datahora_gps) - u.t_embarque AS segundos
+    FROM Viagem v
+    JOIN (
+        SELECT g.Id_viagem, MIN(g.Datahora_gps) AS t_embarque
+        FROM Gps g
+        WHERE g.Latitude_gps  BETWEEN %(u_lat0)s AND %(u_lat1)s
+          AND g.Longitude_gps BETWEEN %(u_lon0)s AND %(u_lon1)s
+          AND ST_Distance_Sphere(POINT(g.Longitude_gps, g.Latitude_gps),
+                                 POINT(%(lon_u)s, %(lat_u)s)) < %(r_u)s
+        GROUP BY g.Id_viagem
+    ) AS u ON u.Id_viagem = v.Id_viagem
+    JOIN Gps gd ON gd.Id_viagem = v.Id_viagem
+               AND gd.Datahora_gps > u.t_embarque
+               AND gd.Latitude_gps  BETWEEN %(d_lat0)s AND %(d_lat1)s
+               AND gd.Longitude_gps BETWEEN %(d_lon0)s AND %(d_lon1)s
+               AND ST_Distance_Sphere(POINT(gd.Longitude_gps, gd.Latitude_gps),
+                                      POINT(%(lon_d)s, %(lat_d)s)) < %(r_d)s
+    GROUP BY v.Id_servico, v.Sentido, v.Id_viagem, u.t_embarque
+) AS t
+GROUP BY t.Id_servico, t.Sentido
 ORDER BY min_percurso_medio ASC
 """
-
 
 Q10 = """
 SELECT v.Id_servico, v.Sentido,
@@ -310,3 +337,5 @@ FROM Gps_Velocidade
 WHERE Id_viagem = %s
 ORDER BY Datahora_gps
 """
+
+
